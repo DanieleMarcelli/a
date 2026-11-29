@@ -95,6 +95,7 @@ button,select,input{font:inherit}
   <div id="heard" aria-live="off"></div>
   <div id="bar">
     <button class="btn mic" id="mic" title="Segui la voce (M)"><span class="dot"></span>Segui la voce</button>
+    <button class="btn" id="mode" title="Scegli come seguire la voce">Parole</button>
     <button class="btn" id="play" title="Scorrimento automatico (Spazio)">▶ Auto</button>
     <label class="hide-sm">Velocità <input type="range" id="speed" min="10" max="160" value="45"></label>
     <label>Testo <input type="range" id="fs" min="28" max="110" value="54"></label>
@@ -166,13 +167,13 @@ function focusWord(i){
 let target=0,auto=false,last=performance.now(),userScroll=0;
 function tick(now){
   const dt=Math.min(.1,(now-last)/1000);last=now;
-  if(auto){target+=(+$('speed').value)*dt*(+$('fs').value/54)}
+  if(auto||voiceGate){target+=(+$('speed').value)*dt*(+$('fs').value/54)}
   target=Math.max(0,Math.min(target,stage.scrollHeight-stage.clientHeight));
   if(now-userScroll>400){
     const d=target-stage.scrollTop;
     if(Math.abs(d)>0.5)stage.scrollTop+=d*Math.min(1,dt*6);
   }
-  if(auto)syncPosFromScroll();
+  if(auto||voiceGate)syncPosFromScroll();
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
@@ -218,65 +219,99 @@ function align(partial){
   }
 }
 
-/* microfono: riconoscimento vocale del browser (Chrome Android, Safari iOS, Chrome/Edge desktop) */
-let listening=false,want=false,rec=null,lock=null;
-const msg=t=>{const m=$('msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.style.display='none',7000)};
+/* microfono: 1) permesso esplicito 2) riconoscimento parole 3) ripiego: scorre quando si parla */
+let listening=false,want=false,rec=null,lock=null,mode=null,ac=null,stream=null,voiceGate=false,startTimer=0;
+const msg=t=>{const m=$('msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.style.display='none',8000)};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const dict={stop(){want=false;try{rec&&rec.stop()}catch(e){}},active(){return want}};
-function micUI(s){$('mic').classList.toggle('on',s!=='idle');$('mic').lastChild.textContent=s==='starting'?'Avvio…':s==='listening'?'In ascolto':'Segui la voce'}
+const status=t=>{$('heard').textContent=t};
+function micUI(s,label){$('mic').classList.toggle('on',s!=='idle');$('mic').lastChild.textContent=label||(s==='starting'?'Avvio…':s==='listening'?'In ascolto':'Segui la voce')}
 async function keepAwake(on){try{if(on&&'wakeLock' in navigator&&!lock){lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}else if(!on&&lock){await lock.release();lock=null}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(want||auto))keepAwake(true)});
-function makeRec(){
-  const r=new SR();r.lang='it-IT';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
-  r.onstart=()=>{listening=true;micUI('listening')};
-  r.onresult=e=>{let interim='';
-    for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;
-      if(e.results[i].isFinal){tail=(tail+' '+t).slice(-240)}else interim+=' '+t}
-    $('heard').textContent=interim.trim();align(interim)};
-  r.onerror=e=>{if(e.error&&!['no-speech','aborted','network','not-allowed','service-not-allowed','audio-capture'].includes(e.error))msg('Errore microfono: '+e.error);
-    if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;msg('Microfono negato. Consenti il microfono per questo sito nelle impostazioni del browser (su iPhone: Impostazioni › Safari › Microfono; serve anche Siri/Dettatura attiva).')}
-    else if(e.error==='audio-capture'){want=false;msg('Nessun microfono disponibile.')}
-    else if(e.error==='network'){msg('Il riconoscimento vocale richiede connessione internet.')}
-  };
-  r.onend=()=>{listening=false;$('heard').textContent='';
-    if(want){setTimeout(()=>{if(want)try{r.start()}catch(e){}},150)}else{micUI('idle');keepAwake(auto)}};
-  return r;
-}
 function env(){
   const ua=navigator.userAgent;
   const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
-  const otherIOS=ios&&/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
-  const inapp=/FBAN|FBAV|Instagram|WhatsApp|Telegram|Line\/|; wv\)|Claude/i.test(ua);
   if(!window.isSecureContext)return 'Pagina non sicura: aprila dall\'indirizzo https.';
-  if(inapp)return 'Sei nel browser interno di un\'app (WhatsApp, Claude, Facebook…): tocca ⋮ o Condividi e scegli «Apri in Chrome» o «Apri in Safari».';
-  if(ios&&standalone)return 'Su iPhone l\'icona della schermata Home non ha il microfono: apri il link in Safari.';
-  if(otherIOS)return 'Su iPhone/iPad il microfono funziona solo in Safari: apri il link in Safari.';
-  if(!SR)return 'Questo browser non ha il riconoscimento vocale: usa Chrome su Android o Safari su iPhone.';
+  if(/FBAN|FBAV|Instagram|WhatsApp|Telegram|Line\/|; wv\)/i.test(ua))return 'Sei nel browser interno di un\'app: tocca ⋮ e scegli «Apri in Chrome».';
+  if(ios&&standalone)return 'Su iPhone apri il link in Safari, non dall\'icona Home.';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return 'Questo browser non dà accesso al microfono.';
   return '';
 }
-function showDiag(){const e=env();$('diag').textContent=e?'⚠ '+e:'Microfono: pronto';
-  try{navigator.permissions&&navigator.permissions.query({name:'microphone'}).then(r=>{if(r.state==='denied')$('diag').textContent='⚠ Microfono bloccato per questo sito: riattivalo dal lucchetto/«aA» accanto all\'indirizzo.'}).catch(()=>{})}catch(e){}}
+function showDiag(){const e=env();$('diag').textContent=e?'⚠ '+e:(SR?'Microfono: pronto (riconoscimento parole)':'Microfono: pronto (modalità semplice)');
+  try{navigator.permissions&&navigator.permissions.query({name:'microphone'}).then(r=>{if(r.state==='denied')$('diag').textContent='⚠ Microfono bloccato per questo sito: lucchetto accanto all\'indirizzo › Autorizzazioni › Microfono › Consenti.'}).catch(()=>{})}catch(e){}}
 showDiag();
-let startTimer=0;
-function toggleMic(){
-  const why=env();
-  if(why&&!want){msg(why);return}
-  if(!SR){msg('Questo browser non ha il riconoscimento vocale. Usa Chrome su Android o Safari su iPhone/iPad. Intanto funziona ▶ Auto.');return}
-  if(location.protocol==='file:'){msg('Aperto come file il microfono può non funzionare: serve la pagina pubblicata su un indirizzo https.')}
-  if(want){dict.stop();return}
-  if(auto)setAuto(false);
-  startClock();want=true;micUI('starting');keepAwake(true);
-  rec=rec||makeRec();
-  try{rec.start()}catch(e){msg('Avvio non riuscito: '+(e&&e.message||e))}
-  clearTimeout(startTimer);
-  startTimer=setTimeout(()=>{if(want&&!listening){msg('Il riconoscimento vocale non risponde. Controlla che il microfono sia consentito per questo sito'+(/iPhone|iPad/.test(navigator.userAgent)?' e che Siri e Dettatura siano attive (Impostazioni › Generali › Tastiera › Abilita Dettatura).':' (lucchetto accanto all\'indirizzo › Autorizzazioni).'))}},4000);
+function stopTracks(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+function stopMic(){want=false;mode=null;voiceGate=false;clearTimeout(startTimer);try{rec&&rec.abort()}catch(e){}stopTracks();listening=false;micUI('idle');status('');keepAwake(auto)}
+const dict={stop:stopMic,active:()=>want};
+function makeRec(){
+  const r=new SR();r.lang='it-IT';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+  r.onstart=()=>{if(mode!=='sr')return;listening=true;clearTimeout(startTimer);micUI('listening')};
+  r.onresult=e=>{if(mode!=='sr')return;let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;
+      if(e.results[i].isFinal)tail=(tail+' '+t).slice(-240);else interim+=' '+t}
+    status(interim.trim());align(interim)};
+  r.onerror=e=>{if(mode!=='sr')return;
+    if(e.error==='no-speech'||e.error==='aborted')return;
+    if(e.error==='not-allowed'&&!stream){}
+    simple('Riconoscimento parole non disponibile ('+e.error+'): passo alla modalità semplice.')};
+  r.onend=()=>{if(mode!=='sr')return;listening=false;if(want)setTimeout(()=>{if(want&&mode==='sr')try{r.start()}catch(e){}},200)};
+  return r;
 }
+function startSR(){
+  mode='sr';rec=rec||makeRec();
+  try{rec.start()}catch(e){simple('Riconoscimento parole non avviato: passo alla modalità semplice.');return}
+  clearTimeout(startTimer);
+  startTimer=setTimeout(()=>{if(want&&mode==='sr'&&!listening)simple('Il riconoscimento parole non risponde: passo alla modalità semplice.')},3500);
+}
+async function simple(note){
+  mode='vad';clearTimeout(startTimer);try{rec&&rec.abort()}catch(e){}
+  if(note)msg(note+' Il testo scorre quando Laura parla e si ferma quando tace; regola la velocità.');
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  }catch(e){micError(e);return}
+  if(!want){stopTracks();return}
+  ac=ac||new (window.AudioContext||window.webkitAudioContext)();try{await ac.resume()}catch(e){}
+  const an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(stream).connect(an);
+  const buf=new Float32Array(an.fftSize);let floor=0.01,t0=performance.now(),lastVoice=0;
+  listening=true;target=stage.scrollTop;micUI('listening','Voce (semplice)');
+  (function loop(){
+    if(mode!=='vad'||!want)return;
+    an.getFloatTimeDomainData(buf);let sum=0;for(let i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
+    const rms=Math.sqrt(sum/buf.length),now=performance.now();
+    if(now-t0<1200)floor=Math.max(floor*0.9,rms);else if(rms<floor*1.5)floor=floor*0.995+rms*0.005;
+    const thr=Math.max(0.012,floor*2.8);
+    if(rms>thr)lastVoice=now;
+    voiceGate=now-lastVoice<700;
+    status(voiceGate?'● parla':'○ pausa');
+    requestAnimationFrame(loop);
+  })();
+}
+function micError(e){
+  const n=e&&e.name;stopMic();
+  if(n==='NotAllowedError'||n==='SecurityError')msg('Microfono negato. Tocca il lucchetto accanto all\'indirizzo › Autorizzazioni › Microfono › Consenti, poi ricarica. Se non c\'è: Impostazioni Android › App › Chrome › Autorizzazioni › Microfono.');
+  else if(n==='NotFoundError')msg('Nessun microfono trovato.');
+  else if(n==='NotReadableError')msg('Il microfono è usato da un\'altra app: chiudila e riprova.');
+  else msg('Microfono non avviato: '+(n||e));
+}
+function toggleMic(){
+  if(want){stopMic();return}
+  const why=env();if(why){msg(why);if(!navigator.mediaDevices)return}
+  if(auto)setAuto(false);
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  want=true;startClock();micUI('starting');keepAwake(true);status('Richiesta microfono…');
+  navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{
+    s.getTracks().forEach(t=>t.stop());
+    if(!want)return;
+    if(SR&&!forceSimple)startSR();else simple('');
+  }).catch(micError);
+}
+let forceSimple=false;
 $('mic').addEventListener('click',toggleMic);
+$('mode').addEventListener('click',()=>{forceSimple=!forceSimple;$('mode').textContent=forceSimple?'Semplice':'Parole';$('mode').classList.toggle('on',forceSimple);if(want){stopMic();msg('Modalità cambiata: premi di nuovo «Segui la voce».')}});
 
 /* auto, comandi */
 function setAuto(v){auto=v;keepAwake(v||want);$('play').classList.toggle('on',v);$('play').textContent=v?'❚❚ Pausa':'▶ Auto';if(v){target=stage.scrollTop;startClock()}}
-$('play').addEventListener('click',()=>{if(listening)dict.stop();setAuto(!auto)});
+$('play').addEventListener('click',()=>{if(want)stopMic();setAuto(!auto)});
 let t0=0,clockOn=false;
 function startClock(){if(!clockOn){t0=Date.now();clockOn=true}}
 setInterval(()=>{if(!clockOn)return;const s=Math.floor((Date.now()-t0)/1000);$('clock').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500);
