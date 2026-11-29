@@ -66,13 +66,23 @@ button,select,input{font:inherit}
 #heard{position:absolute;left:12px;right:12px;bottom:10px;text-align:center;color:#8d95a8;font-size:15px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #msg{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#1b2236;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;max-width:90%;display:none;z-index:2}
 #read.clean #bar,#read.clean #heard{display:none}
+#cam{position:absolute;top:10px;left:10px;width:26%;max-width:200px;aspect-ratio:9/16;object-fit:cover;border-radius:12px;transform:scaleX(-1);z-index:2;display:none;border:2px solid #e0115f;background:#000}
+#count{position:absolute;inset:0;display:none;place-items:center;font-size:min(40vw,240px);font-weight:700;color:#fff;background:#0009;z-index:4}
+#result{position:absolute;inset:0;background:#05070df5;z-index:5;display:flex;flex-direction:column;gap:14px;padding:16px;align-items:center;justify-content:center;color:#eef0f4}
+#result[hidden]{display:none}
+#result video{max-width:100%;max-height:58vh;border-radius:12px;background:#000}
+#result .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#result .btn{background:#151c2e;border-color:#262f47;color:#eef0f4;text-decoration:none}
+#result .btn.on{background:var(--acc);border-color:var(--acc)}
+#recType{background:#151c2e;border-color:#262f47;color:#eef0f4;padding:0 8px}
+#rec.on{background:#e0115f;border-color:#e0115f}
 .hide-sm{}
 @media(max-width:700px){#bar{gap:6px}#bar .btn{padding:0 10px}#bar label{font-size:13px}#bar input[type=range]{width:70px}#bar .hide-sm{display:none}.hide-sm{display:none}#text{padding-inline:14px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v5</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v6</small></h1>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
     <button id="tRead" aria-pressed="false">Leggi</button>
@@ -92,11 +102,26 @@ button,select,input{font:inherit}
 
 <section id="read">
   <div id="msg" role="status"></div>
+  <video id="cam" playsinline muted></video>
+  <div id="count"></div>
+  <div id="result" hidden>
+    <strong id="recTitle">Registrazione pronta</strong>
+    <video id="recPlay" controls playsinline></video>
+    <span id="recInfo"></span>
+    <div class="row">
+      <a class="btn on" id="recDl">⬇ Scarica</a>
+      <button class="btn" id="recShare">Condividi</button>
+      <button class="btn" id="recClose">Chiudi</button>
+    </div>
+    <small style="color:#8d95a8;text-align:center;max-width:420px">Il file resta solo in questa pagina: scaricalo o condividilo prima di chiudere o fare una nuova registrazione.</small>
+  </div>
   <div id="stage"><div class="guide"></div><div id="text"></div></div>
   <div id="heard" aria-live="off"></div>
   <pre id="log" style="display:none;position:absolute;top:8px;right:8px;max-width:70%;max-height:45%;overflow:auto;background:#111a;color:#9fe;font:12px/1.4 monospace;padding:8px;border-radius:8px;margin:0;z-index:3;white-space:pre-wrap"></pre>
   <div id="bar">
     <button class="btn mic" id="mic" title="Segui la voce (M)"><span class="dot"></span>Segui la voce</button>
+    <select class="btn" id="recType" aria-label="Tipo di registrazione"><option value="video">Video</option><option value="audio">Solo audio</option></select>
+    <button class="btn" id="rec" title="Registra (R)">⏺ Registra</button>
     <button class="btn" id="mode" title="Scegli come seguire la voce">Parole</button>
     <button class="btn" id="play" title="Scorrimento automatico (Spazio)">▶ Auto</button>
     <label class="hide-sm">Velocità <input type="range" id="speed" min="10" max="160" value="45"></label>
@@ -270,7 +295,7 @@ async function simple(note){
   mode='vad';clearTimeout(startTimer);try{rec&&rec.abort()}catch(e){}
   if(note)msg(note+' Il testo scorre quando Laura parla e si ferma quando tace; regola la velocità.');
   try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    stream=recStream?new MediaStream(recStream.getAudioTracks().map(t=>t.clone())):await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
   }catch(e){micError(e);return}
   if(!want){stopTracks();return}
   ac=ac||new (window.AudioContext||window.webkitAudioContext)();try{await ac.resume()}catch(e){}
@@ -314,6 +339,55 @@ $('mic').addEventListener('click',toggleMic);
 window.addEventListener('error',e=>L('JS '+e.message));
 $('mode').addEventListener('click',()=>{forceSimple=!forceSimple;$('mode').textContent=forceSimple?'Semplice':'Parole';$('mode').classList.toggle('on',forceSimple);if(want){stopMic();msg('Modalità cambiata: premi di nuovo «Segui la voce».')}});
 
+/* registrazione */
+let recStream=null,recorder=null,chunks=[],recUrl=null,recT0=0;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function pickMime(video){const c=video?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:['audio/mp4','audio/webm;codecs=opus','audio/webm'];return c.find(t=>MediaRecorder.isTypeSupported(t))||''}
+async function startRec(){
+  if(!window.MediaRecorder||!navigator.mediaDevices){msg('Questo browser non può registrare.');return}
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  const video=$('recType').value==='video';
+  if(want)stopMic();if(auto)setAuto(false);
+  $('rec').disabled=true;
+  try{recStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:video?{facingMode:'user',width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}}:false})}
+  catch(e){$('rec').disabled=false;L('ERRORE rec '+(e&&e.name));
+    if(e&&e.name==='NotAllowedError')msg('Fotocamera o microfono negati: lucchetto accanto all\'indirizzo › Autorizzazioni › Consenti.');else micError(e);return}
+  if(video){const v=$('cam');v.srcObject=recStream;v.style.display='block';v.play().catch(()=>{})}
+  const c=$('count');c.style.display='grid';for(const n of [3,2,1]){c.textContent=n;await sleep(800)}c.style.display='none';
+  const mime=pickMime(video);
+  try{recorder=new MediaRecorder(recStream,mime?{mimeType:mime,videoBitsPerSecond:5e6,audioBitsPerSecond:128000}:{})}catch(e){recorder=new MediaRecorder(recStream)}
+  chunks=[];recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  recorder.onstop=showResult;
+  recorder.start(1000);recT0=Date.now();
+  $('rec').disabled=false;$('rec').classList.add('on');$('rec').textContent='⏹ Stop';
+  clockOn=false;startClock();keepAwake(true);
+  L('registrazione '+(recorder.mimeType||mime||'default'));
+  /* durante la registrazione si segue la voce in modalità semplice: niente bip del riconoscimento Android nel file */
+  want=true;micUI('starting');simple('');
+}
+function stopRec(){if(recorder&&recorder.state!=='inactive')recorder.stop();if(want)stopMic()}
+function showResult(){
+  const type=(recorder.mimeType||(chunks[0]&&chunks[0].type)||'video/webm').split(';')[0];
+  const blob=new Blob(chunks,{type});
+  if(recStream){recStream.getTracks().forEach(t=>t.stop());recStream=null}
+  const v=$('cam');v.style.display='none';v.srcObject=null;
+  $('rec').classList.remove('on');$('rec').textContent='⏺ Registra';
+  if(recUrl)URL.revokeObjectURL(recUrl);recUrl=URL.createObjectURL(blob);
+  const ext=type.includes('mp4')?(type.startsWith('audio')?'m4a':'mp4'):'webm';
+  const name='intervento-'+new Date().toISOString().slice(0,16).replace(/[T:]/g,'-')+'.'+ext;
+  const sec=Math.round((Date.now()-recT0)/1000);
+  $('recPlay').src=recUrl;
+  $('recInfo').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+' · '+(blob.size/1048576).toFixed(1)+' MB · '+ext.toUpperCase()+(ext==='webm'?' (per WhatsApp/Instagram potrebbe servire la conversione in MP4)':'');
+  const a=$('recDl');a.href=recUrl;a.download=name;
+  let file=null;try{file=new File([blob],name,{type})}catch(e){}
+  const canShare=file&&navigator.canShare&&navigator.canShare({files:[file]});
+  $('recShare').style.display=canShare?'':'none';
+  $('recShare').onclick=()=>navigator.share({files:[file],title:name}).catch(()=>{});
+  $('result').hidden=false;L('registrato '+name+' '+blob.size+' byte');
+}
+$('rec').addEventListener('click',()=>{recorder&&recorder.state==='recording'?stopRec():startRec()});
+$('recClose').addEventListener('click',()=>{$('result').hidden=true;$('recPlay').pause()});
+
 /* auto, comandi */
 function setAuto(v){auto=v;keepAwake(v||want);$('play').classList.toggle('on',v);$('play').textContent=v?'❚❚ Pausa':'▶ Auto';if(v){target=stage.scrollTop;startClock()}}
 $('play').addEventListener('click',()=>{if(want)stopMic();setAuto(!auto)});
@@ -337,7 +411,7 @@ function view(r){
   $('tEdit').setAttribute('aria-pressed',!r);$('tRead').setAttribute('aria-pressed',r);
   edit.style.display=r?'none':'flex';read.style.display=r?'flex':'none';
   if(r){build();requestAnimationFrame(()=>{focusWord(pos);stage.scrollTop=target})}
-  else{setAuto(false);if(dict&&dict.active())dict.stop()}
+  else{setAuto(false);if(recorder&&recorder.state==='recording')stopRec();else if(dict&&dict.active())dict.stop()}
 }
 $('tEdit').addEventListener('click',()=>view(false));
 $('tRead').addEventListener('click',()=>view(true));
@@ -359,6 +433,7 @@ document.addEventListener('keydown',e=>{
   else if(k==='ArrowUp'||k==='PageUp'||k==='ArrowLeft'){e.preventDefault();if(auto)$('speed').value=Math.max(10,+$('speed').value-5);else stepLine(-1)}
   else if(k==='Home'){e.preventDefault();restart()}
   else if(k==='m'||k==='M')toggleMic();
+  else if(k==='r'||k==='R')$('rec').click();
   else if(k==='f'||k==='F')$('full').click();
   else if(k==='h'||k==='H')read.classList.toggle('clean');
   else if(k==='+'||k==='='){$('fs').value=+$('fs').value+4;$('fs').dispatchEvent(new Event('input'))}
