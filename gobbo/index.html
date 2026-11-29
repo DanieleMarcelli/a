@@ -75,14 +75,21 @@ button,select,input{font:inherit}
 #result .btn{background:#151c2e;border-color:#262f47;color:#eef0f4;text-decoration:none}
 #result .btn.on{background:var(--acc);border-color:var(--acc)}
 #recType{background:#151c2e;border-color:#262f47;color:#eef0f4;padding:0 8px}
-#rec.on{background:#e0115f;border-color:#e0115f}
+#bar #rec.on{background:#e0115f;border-color:#e0115f}
+#read.vid #cam{display:block;top:0;left:0;width:100%;max-width:none;height:100%;aspect-ratio:auto;border:0;border-radius:0;z-index:0}
+#read.vid #stage{z-index:1;background:linear-gradient(#000d 0%,#000c 42%,#0000 62%)}
+#read.vid #text{font-size:calc(var(--fs,54px)*.8)}
+#read.vid #text span.done{color:#ffffff55}
+#read.vid #bar{position:relative;z-index:2}
+#read.vid #heard{z-index:2}
+#read.vid .guide{z-index:2}
 .hide-sm{}
 @media(max-width:700px){#bar{gap:6px}#bar .btn{padding:0 10px}#bar label{font-size:13px}#bar input[type=range]{width:70px}#bar .hide-sm{display:none}.hide-sm{display:none}#text{padding-inline:14px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v6</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v7</small></h1>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
     <button id="tRead" aria-pressed="false">Leggi</button>
@@ -349,10 +356,16 @@ async function startRec(){
   const video=$('recType').value==='video';
   if(want)stopMic();if(auto)setAuto(false);
   $('rec').disabled=true;
-  try{recStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:video?{facingMode:'user',width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}}:false})}
+  const aud={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
+  const vc=f=>({facingMode:f,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}});
+  try{
+    try{recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:video?vc({exact:'user'}):false})}
+    catch(e){if(video&&e&&(e.name==='OverconstrainedError'||e.name==='NotFoundError'))recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:vc('user')});else throw e}
+  }
   catch(e){$('rec').disabled=false;L('ERRORE rec '+(e&&e.name));
     if(e&&e.name==='NotAllowedError')msg('Fotocamera o microfono negati: lucchetto accanto all\'indirizzo › Autorizzazioni › Consenti.');else micError(e);return}
-  if(video){const v=$('cam');v.srcObject=recStream;v.style.display='block';v.play().catch(()=>{})}
+  if(video){const v=$('cam');v.srcObject=recStream;v.play().catch(()=>{});read.classList.add('vid');
+    document.documentElement.style.setProperty('--top','9vh');requestAnimationFrame(()=>{focusWord(pos);stage.scrollTop=target})}
   const c=$('count');c.style.display='grid';for(const n of [3,2,1]){c.textContent=n;await sleep(800)}c.style.display='none';
   const mime=pickMime(video);
   try{recorder=new MediaRecorder(recStream,mime?{mimeType:mime,videoBitsPerSecond:5e6,audioBitsPerSecond:128000}:{})}catch(e){recorder=new MediaRecorder(recStream)}
@@ -370,7 +383,8 @@ function showResult(){
   const type=(recorder.mimeType||(chunks[0]&&chunks[0].type)||'video/webm').split(';')[0];
   const blob=new Blob(chunks,{type});
   if(recStream){recStream.getTracks().forEach(t=>t.stop());recStream=null}
-  const v=$('cam');v.style.display='none';v.srcObject=null;
+  const v=$('cam');v.style.display='';v.srcObject=null;read.classList.remove('vid');
+  document.documentElement.style.setProperty('--top',$('top').value+'vh');
   $('rec').classList.remove('on');$('rec').textContent='⏺ Registra';
   if(recUrl)URL.revokeObjectURL(recUrl);recUrl=URL.createObjectURL(blob);
   const ext=type.includes('mp4')?(type.startsWith('audio')?'m4a':'mp4'):'webm';
