@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teleprompter vocale</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#05070d">
+<meta name="apple-mobile-web-app-title" content="Gobbo">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: strumento di sala, sobrio, zero distrazioni
+   IDEA: il vetro del gobbo in studio TV con la riga di lettura
+   PICTURE: il testo stesso, enorme, con la riga che avanza mentre Laura parla
+   COLOUR and TYPE: notte blu profonda, bianco caldo, azzurro per la riga; Atkinson Hyperlegible
+   LAYOUT: barra sottile in alto, testo a tutto schermo, comandi in basso */
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f7,#0a0e18);--ink:light-dark(#111522,#eef0f4);--muted:light-dark(#5a6275,#8d95a8);--line:light-dark(#d7dbe4,#232a3b);--acc:#2f8cff;--panel:light-dark(#fff,#121828)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px max(3vw,12px);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:17px;margin:0 auto 0 0;font-weight:700}
+.tabs{display:flex;gap:4px;background:var(--line);padding:3px;border-radius:10px}
+.tabs button{border:0;background:none;color:var(--ink);padding:8px 16px;border-radius:8px;font:inherit;cursor:pointer;min-height:40px}
+.tabs button[aria-pressed=true]{background:var(--panel);font-weight:700}
+button,select,input{font:inherit}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:focus-visible,.tabs button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.mic.on{background:#e0115f;border-color:#e0115f}
+.dot{width:10px;height:10px;border-radius:50%;background:currentColor;opacity:.8}
+.btn.mic.on .dot{animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.btn.mic.on .dot{animation:none}}
+#edit{flex:1;display:flex;flex-direction:column;gap:12px;padding:16px max(3vw,12px);overflow:auto}
+#edit textarea{flex:1;min-height:300px;width:100%;resize:none;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--panel);color:var(--ink);font:18px/1.6 inherit;font-family:inherit}
+.meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:14px;align-items:center}
+.meta .btn{margin-left:auto}
+#read{flex:1;display:none;flex-direction:column;background:#05070d;color:#f4f2ea;position:relative}
+#stage{flex:1;overflow-y:auto;scrollbar-width:none;position:relative}
+#stage::-webkit-scrollbar{display:none}
+#text{margin:0 auto;padding:var(--top,35vh) 0 70vh;max-width:var(--w,900px);font-size:var(--fs,54px);line-height:1.38;font-weight:700;padding-inline:24px}
+#text.mirror{transform:scaleX(-1)}
+#text p{margin:0 0 .9em}
+#text span{cursor:pointer;transition:color .25s}
+#text span.done{color:#59607a}
+#text span.cur{color:#fff;text-decoration:underline 4px var(--acc);text-underline-offset:.18em}
+.guide{position:absolute;left:0;right:0;top:var(--top,35vh);height:0;pointer-events:none}
+.guide::before,.guide::after{content:"";position:absolute;top:-14px;border:14px solid transparent}
+.guide::before{left:0;border-left-color:var(--acc)}
+.guide::after{right:0;border-right-color:var(--acc)}
+#bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px max(2vw,10px);background:#0d1220;border-top:1px solid #1d2438}
+#bar .btn{background:#151c2e;border-color:#262f47;color:#eef0f4}
+#bar .btn.on{background:var(--acc);border-color:var(--acc)}
+#bar .btn.mic.on{background:#e0115f;border-color:#e0115f}
+#bar label{display:flex;align-items:center;gap:6px;color:#b8bfd0;font-size:14px;white-space:nowrap}
+#bar input[type=range]{width:110px;accent-color:var(--acc)}
+#bar .sp{margin-left:auto;color:#b8bfd0;font-size:14px;display:flex;gap:14px;align-items:center}
+#clock{font-variant-numeric:tabular-nums;font-size:18px;color:#fff}
+#heard{position:absolute;left:12px;right:12px;bottom:10px;text-align:center;color:#8d95a8;font-size:15px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#msg{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#1b2236;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;max-width:90%;display:none;z-index:2}
+#read.clean #bar,#read.clean #heard{display:none}
+.hide-sm{}
+@media(max-width:700px){#bar input[type=range]{width:80px}.hide-sm{display:none}#text{padding-inline:14px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Teleprompter vocale</h1>
+  <div class="tabs" role="group" aria-label="Vista">
+    <button id="tEdit" aria-pressed="true">Testo</button>
+    <button id="tRead" aria-pressed="false">Leggi</button>
+  </div>
+</header>
+
+<section id="edit">
+  <textarea id="src" spellcheck="true" aria-label="Testo dell'intervento"></textarea>
+  <div class="meta">
+    <span id="wc">0 parole</span><span id="dur">~0 min</span>
+    <span>Riga vuota = nuovo paragrafo</span>
+    <button class="btn" id="clear">Svuota</button>
+    <button class="btn on" id="go">Vai al gobbo →</button>
+  </div>
+</section>
+
+<section id="read">
+  <div id="msg" role="status"></div>
+  <div id="stage"><div class="guide"></div><div id="text"></div></div>
+  <div id="heard" aria-live="off"></div>
+  <div id="bar">
+    <button class="btn mic" id="mic" title="Segui la voce (M)"><span class="dot"></span>Segui la voce</button>
+    <button class="btn" id="play" title="Scorrimento automatico (Spazio)">▶ Auto</button>
+    <label class="hide-sm">Velocità <input type="range" id="speed" min="10" max="160" value="45"></label>
+    <label>Testo <input type="range" id="fs" min="28" max="110" value="54"></label>
+    <label class="hide-sm">Larghezza <input type="range" id="w" min="500" max="1600" value="900" step="20"></label>
+    <label class="hide-sm">Riga <input type="range" id="top" min="15" max="60" value="35"></label>
+    <button class="btn" id="mirror" title="Specchio per vetro beam-splitter">Specchio</button>
+    <button class="btn" id="restart" title="Dall'inizio (Home)">⟲ Inizio</button>
+    <button class="btn" id="full" title="Schermo intero (F)">⛶</button>
+    <div class="sp"><span id="prog">0%</span><span id="clock">00:00</span></div>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem('tp_'+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('tp_'+k,JSON.stringify(v))}catch(e){}}};
+const SAMPLE=`Grazie Presidente, colleghi consiglieri.
+
+Questo intervento è un testo di prova: sostituitelo con quello vero nella scheda Testo.
+
+Il teleprompter ascolta chi parla e porta avanti la riga di lettura da solo. Se si salta una frase, ritrova il punto dopo poche parole. Se ci si ferma, si ferma anche lui.
+
+Per tornare indietro basta toccare una parola qualsiasi: la lettura riparte da lì.
+
+Quando il microfono non è disponibile, usate lo scorrimento automatico con la barra spaziatrice, oppure le frecce e un telecomando per presentazioni.
+
+Grazie.`;
+
+const src=$('src'),text=$('text'),stage=$('stage'),read=$('read'),edit=$('edit');
+src.value=store.get('text',SAMPLE);
+const norm=w=>w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+let spans=[],W=[],pos=0;
+
+function countWords(){const n=(src.value.match(/\S+/g)||[]).length;$('wc').textContent=n+' parole';$('dur').textContent='~'+Math.max(1,Math.round(n/130))+' min a 130 parole/min'}
+src.addEventListener('input',()=>{store.set('text',src.value);countWords()});
+countWords();
+
+function build(){
+  text.textContent='';spans=[];W=[];
+  src.value.split(/\n\s*\n/).forEach(par=>{
+    if(!par.trim())return;
+    const p=document.createElement('p');
+    par.trim().split(/\s+/).forEach((w,k)=>{
+      const s=document.createElement('span');s.textContent=w;
+      const n=norm(w);
+      s.dataset.i=spans.length;spans.push(s);W.push(n);
+      if(k)p.append(' ');p.append(s);
+    });
+    text.append(p);
+  });
+  pos=Math.min(pos,spans.length);paint();
+}
+
+let lastCur=-1;
+function paint(){
+  for(let i=0;i<spans.length;i++)spans[i].className=i<pos?'done':'';
+  const c=Math.min(pos,spans.length-1);
+  if(c>=0)spans[c].classList.add('cur');
+  lastCur=c;
+  $('prog').textContent=spans.length?Math.round(pos/spans.length*100)+'%':'0%';
+}
+function focusWord(i){
+  const s=spans[Math.min(i,spans.length-1)];if(!s)return;
+  const topPx=stage.clientHeight*(+$('top').value/100);
+  target=s.offsetTop-topPx+ s.offsetHeight*0.1;
+}
+
+/* scorrimento fluido */
+let target=0,auto=false,last=performance.now(),userScroll=0;
+function tick(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(auto){target+=(+$('speed').value)*dt*(+$('fs').value/54)}
+  target=Math.max(0,Math.min(target,stage.scrollHeight-stage.clientHeight));
+  if(now-userScroll>400){
+    const d=target-stage.scrollTop;
+    if(Math.abs(d)>0.5)stage.scrollTop+=d*Math.min(1,dt*6);
+  }
+  if(auto)syncPosFromScroll();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+function syncPosFromScroll(){
+  const line=stage.scrollTop+stage.clientHeight*(+$('top').value/100);
+  let i=pos;while(i<spans.length&&spans[i].offsetTop<line-4)i++;
+  if(i!==pos){pos=i;paint()}
+}
+stage.addEventListener('wheel',()=>{userScroll=performance.now();requestAnimationFrame(()=>{target=stage.scrollTop})},{passive:true});
+stage.addEventListener('touchmove',()=>{userScroll=performance.now();target=stage.scrollTop},{passive:true});
+
+text.addEventListener('click',e=>{const s=e.target.closest('span');if(!s)return;pos=+s.dataset.i;tail='';paint();focusWord(pos)});
+
+/* allineamento voce → testo */
+function sim(a,b){
+  if(!a||!b)return false;if(a===b)return true;
+  const m=Math.min(a.length,b.length);
+  if(m>=4&&(a.startsWith(b)||b.startsWith(a)))return true;
+  if(m>=5&&lev(a,b)<=1)return true;
+  return false;
+}
+function lev(a,b){if(Math.abs(a.length-b.length)>1)return 2;let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
+let tail='';
+function align(partial){
+  const heard=(tail+' '+partial).split(/\s+/).map(norm).filter(Boolean).slice(-8);
+  if(!heard.length||!W.length)return;
+  let best=-1,bestScore=0;
+  const from=Math.max(0,pos-4),to=Math.min(W.length-1,pos+40);
+  for(let j=from;j<=to;j++){
+    if(!sim(W[j],heard[heard.length-1])&&!(heard.length>1&&sim(W[j],heard[heard.length-2])))continue;
+    let score=0,i=j,miss=0;
+    for(let k=heard.length-1;k>=0&&i>=0&&miss<3;k--){
+      if(sim(W[i],heard[k])){score++;i--}
+      else if(i>0&&sim(W[i-1],heard[k])){score+=.7;i-=2}
+      else miss++;
+    }
+    score-=Math.abs(j-pos)*0.015;
+    if(score>bestScore){bestScore=score;best=j}
+  }
+  const need=heard.length<2?0.9:1.8;
+  if(best>=0&&bestScore>=need&&(best+1>=pos-3)){
+    if(best+1!==pos){pos=best+1;paint();focusWord(pos)}
+  }
+}
+
+/* microfono: riconoscimento vocale del browser (Chrome Android, Safari iOS, Chrome/Edge desktop) */
+let listening=false,want=false,rec=null,lock=null;
+const msg=t=>{const m=$('msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.style.display='none',7000)};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const dict={stop(){want=false;try{rec&&rec.stop()}catch(e){}},active(){return want}};
+function micUI(s){$('mic').classList.toggle('on',s!=='idle');$('mic').lastChild.textContent=s==='starting'?'Avvio…':s==='listening'?'In ascolto':'Segui la voce'}
+async function keepAwake(on){try{if(on&&'wakeLock' in navigator&&!lock){lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}else if(!on&&lock){await lock.release();lock=null}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(want||auto))keepAwake(true)});
+function makeRec(){
+  const r=new SR();r.lang='it-IT';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
+  r.onstart=()=>{listening=true;micUI('listening')};
+  r.onresult=e=>{let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;
+      if(e.results[i].isFinal){tail=(tail+' '+t).slice(-240)}else interim+=' '+t}
+    $('heard').textContent=interim.trim();align(interim)};
+  r.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;msg('Microfono negato. Consenti il microfono per questo sito nelle impostazioni del browser (su iPhone: Impostazioni › Safari › Microfono; serve anche Siri/Dettatura attiva).')}
+    else if(e.error==='audio-capture'){want=false;msg('Nessun microfono disponibile.')}
+    else if(e.error==='network'){msg('Il riconoscimento vocale richiede connessione internet.')}
+  };
+  r.onend=()=>{listening=false;$('heard').textContent='';
+    if(want){setTimeout(()=>{if(want)try{r.start()}catch(e){}},150)}else{micUI('idle');keepAwake(auto)}};
+  return r;
+}
+function toggleMic(){
+  if(!SR){msg('Questo browser non ha il riconoscimento vocale. Usa Chrome su Android o Safari su iPhone/iPad. Intanto funziona ▶ Auto.');return}
+  if(location.protocol==='file:'){msg('Aperto come file il microfono può non funzionare: serve la pagina pubblicata su un indirizzo https.')}
+  if(want){dict.stop();return}
+  if(auto)setAuto(false);
+  startClock();want=true;micUI('starting');keepAwake(true);
+  rec=rec||makeRec();
+  try{rec.start()}catch(e){}
+}
+$('mic').addEventListener('click',toggleMic);
+
+/* auto, comandi */
+function setAuto(v){auto=v;keepAwake(v||want);$('play').classList.toggle('on',v);$('play').textContent=v?'❚❚ Pausa':'▶ Auto';if(v){target=stage.scrollTop;startClock()}}
+$('play').addEventListener('click',()=>{if(listening)dict.stop();setAuto(!auto)});
+let t0=0,clockOn=false;
+function startClock(){if(!clockOn){t0=Date.now();clockOn=true}}
+setInterval(()=>{if(!clockOn)return;const s=Math.floor((Date.now()-t0)/1000);$('clock').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500);
+function restart(){pos=0;tail='';paint();target=0;clockOn=false;$('clock').textContent='00:00'}
+$('restart').addEventListener('click',restart);
+
+const vars={fs:['--fs','px'],w:['--w','px'],top:['--top','vh']};
+for(const k in vars){const el=$(k);el.value=store.get(k,el.value);
+  const apply=()=>{document.documentElement.style.setProperty(vars[k][0],el.value+vars[k][1]);store.set(k,el.value);if(!auto)requestAnimationFrame(()=>focusWord(pos))};
+  el.addEventListener('input',apply);apply()}
+$('speed').value=store.get('speed',45);$('speed').addEventListener('input',()=>store.set('speed',$('speed').value));
+let mir=store.get('mirror',false);
+const setMir=()=>{text.classList.toggle('mirror',mir);$('mirror').classList.toggle('on',mir)};setMir();
+$('mirror').addEventListener('click',()=>{mir=!mir;store.set('mirror',mir);setMir()});
+$('full').addEventListener('click',()=>{try{document.fullscreenElement?document.exitFullscreen():read.requestFullscreen().catch(()=>msg('Schermo intero non consentito in questa vista.'))}catch(e){msg('Schermo intero non consentito in questa vista.')}});
+
+function view(r){
+  $('tEdit').setAttribute('aria-pressed',!r);$('tRead').setAttribute('aria-pressed',r);
+  edit.style.display=r?'none':'flex';read.style.display=r?'flex':'none';
+  if(r){build();requestAnimationFrame(()=>{focusWord(pos);stage.scrollTop=target})}
+  else{setAuto(false);if(dict&&dict.active())dict.stop()}
+}
+$('tEdit').addEventListener('click',()=>view(false));
+$('tRead').addEventListener('click',()=>view(true));
+$('go').addEventListener('click',()=>{pos=0;view(true)});
+$('clear').addEventListener('click',()=>{src.value='';store.set('text','');countWords();src.focus()});
+
+function stepLine(dir){
+  const c=spans[Math.min(pos,spans.length-1)];if(!c)return;
+  const y=c.offsetTop;let i=pos;
+  if(dir>0){while(i<spans.length&&spans[i].offsetTop<=y+2)i++}
+  else{while(i>0&&spans[i-1].offsetTop>=y-2)i--;i--;while(i>0&&spans[i-1].offsetTop===spans[Math.max(i,0)].offsetTop)i--}
+  pos=Math.max(0,Math.min(spans.length,i));tail='';paint();focusWord(pos);
+}
+document.addEventListener('keydown',e=>{
+  if(read.style.display!=='flex'||e.target.tagName==='TEXTAREA')return;
+  const k=e.key;
+  if(k===' '){e.preventDefault();setAuto(!auto)}
+  else if(k==='ArrowDown'||k==='PageDown'||k==='ArrowRight'){e.preventDefault();if(auto)$('speed').value=Math.min(160,+$('speed').value+5);else stepLine(1)}
+  else if(k==='ArrowUp'||k==='PageUp'||k==='ArrowLeft'){e.preventDefault();if(auto)$('speed').value=Math.max(10,+$('speed').value-5);else stepLine(-1)}
+  else if(k==='Home'){e.preventDefault();restart()}
+  else if(k==='m'||k==='M')toggleMic();
+  else if(k==='f'||k==='F')$('full').click();
+  else if(k==='h'||k==='H')read.classList.toggle('clean');
+  else if(k==='+'||k==='='){$('fs').value=+$('fs').value+4;$('fs').dispatchEvent(new Event('input'))}
+  else if(k==='-'){$('fs').value=+$('fs').value-4;$('fs').dispatchEvent(new Event('input'))}
+});
+addEventListener('resize',()=>{if(!auto)focusWord(pos)});
+}
+</script>
+</body>
+</html>
