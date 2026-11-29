@@ -22,6 +22,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
+body{height:100dvh}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:10px;padding:10px max(3vw,12px);border-bottom:1px solid var(--line);flex-wrap:wrap}
 header h1{font-size:17px;margin:0 auto 0 0;font-weight:700}
@@ -37,12 +38,12 @@ button,select,input{font:inherit}
 .btn.mic.on .dot{animation:pulse 1.2s infinite}
 @keyframes pulse{50%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.btn.mic.on .dot{animation:none}}
-#edit{flex:1;display:flex;flex-direction:column;gap:12px;padding:16px max(3vw,12px);overflow:auto}
+#edit{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:16px max(3vw,12px);overflow:auto}
 #edit textarea{flex:1;min-height:300px;width:100%;resize:none;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--panel);color:var(--ink);font:18px/1.6 inherit;font-family:inherit}
 .meta{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:14px;align-items:center}
 .meta .btn{margin-left:auto}
-#read{flex:1;display:none;flex-direction:column;background:#05070d;color:#f4f2ea;position:relative}
-#stage{flex:1;overflow-y:auto;scrollbar-width:none;position:relative}
+#read{flex:1;min-height:0;display:none;flex-direction:column;background:#05070d;color:#f4f2ea;position:relative}
+#stage{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;position:relative}
 #stage::-webkit-scrollbar{display:none}
 #text{margin:0 auto;padding:var(--top,35vh) 0 70vh;max-width:var(--w,900px);font-size:var(--fs,54px);line-height:1.38;font-weight:700;padding-inline:24px}
 #text.mirror{transform:scaleX(-1)}
@@ -54,7 +55,7 @@ button,select,input{font:inherit}
 .guide::before,.guide::after{content:"";position:absolute;top:-14px;border:14px solid transparent}
 .guide::before{left:0;border-left-color:var(--acc)}
 .guide::after{right:0;border-right-color:var(--acc)}
-#bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px max(2vw,10px);background:#0d1220;border-top:1px solid #1d2438}
+#bar{flex:none;padding-bottom:max(10px,env(safe-area-inset-bottom));display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px max(2vw,10px);background:#0d1220;border-top:1px solid #1d2438}
 #bar .btn{background:#151c2e;border-color:#262f47;color:#eef0f4}
 #bar .btn.on{background:var(--acc);border-color:var(--acc)}
 #bar .btn.mic.on{background:#e0115f;border-color:#e0115f}
@@ -66,12 +67,12 @@ button,select,input{font:inherit}
 #msg{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#1b2236;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;max-width:90%;display:none;z-index:2}
 #read.clean #bar,#read.clean #heard{display:none}
 .hide-sm{}
-@media(max-width:700px){#bar input[type=range]{width:80px}.hide-sm{display:none}#text{padding-inline:14px}}
+@media(max-width:700px){#bar{gap:6px}#bar .btn{padding:0 10px}#bar label{font-size:13px}#bar input[type=range]{width:70px}#bar .hide-sm{display:none}.hide-sm{display:none}#text{padding-inline:14px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v4</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v5</small></h1>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
     <button id="tRead" aria-pressed="false">Leggi</button>
@@ -93,7 +94,7 @@ button,select,input{font:inherit}
   <div id="msg" role="status"></div>
   <div id="stage"><div class="guide"></div><div id="text"></div></div>
   <div id="heard" aria-live="off"></div>
-  <pre id="log" style="position:absolute;top:8px;right:8px;max-width:70%;max-height:45%;overflow:auto;background:#111a;color:#9fe;font:12px/1.4 monospace;padding:8px;border-radius:8px;margin:0;z-index:3;white-space:pre-wrap"></pre>
+  <pre id="log" style="display:none;position:absolute;top:8px;right:8px;max-width:70%;max-height:45%;overflow:auto;background:#111a;color:#9fe;font:12px/1.4 monospace;padding:8px;border-radius:8px;margin:0;z-index:3;white-space:pre-wrap"></pre>
   <div id="bar">
     <button class="btn mic" id="mic" title="Segui la voce (M)"><span class="dot"></span>Segui la voce</button>
     <button class="btn" id="mode" title="Scegli come seguire la voce">Parole</button>
@@ -222,7 +223,7 @@ function align(partial){
 
 /* microfono: 1) permesso esplicito 2) riconoscimento parole 3) ripiego: scorre quando si parla */
 let listening=false,want=false,rec=null,lock=null,mode=null,ac=null,stream=null,voiceGate=false,startTimer=0;
-const L=t=>{const l=$('log');l.textContent=(new Date().toTimeString().slice(0,8)+' '+t+'\n'+l.textContent).slice(0,2000)};
+const L=t=>{const l=$('log');l.style.display='block';clearTimeout(L.t);L.t=setTimeout(()=>l.style.display='none',15000);l.textContent=(new Date().toTimeString().slice(0,8)+' '+t+'\n'+l.textContent).slice(0,2000)};
 const msg=t=>{L('MSG '+t);const m=$('msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.style.display='none',8000)};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const status=t=>{$('heard').textContent=t};
