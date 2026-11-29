@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Teleprompter vocale</title>
-<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#05070d">
 <meta name="apple-mobile-web-app-title" content="Gobbo">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -84,6 +83,7 @@ button,select,input{font:inherit}
   <div class="meta">
     <span id="wc">0 parole</span><span id="dur">~0 min</span>
     <span>Riga vuota = nuovo paragrafo</span>
+    <span id="diag"></span>
     <button class="btn" id="clear">Svuota</button>
     <button class="btn on" id="go">Vai al gobbo →</button>
   </div>
@@ -233,7 +233,7 @@ function makeRec(){
     for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;
       if(e.results[i].isFinal){tail=(tail+' '+t).slice(-240)}else interim+=' '+t}
     $('heard').textContent=interim.trim();align(interim)};
-  r.onerror=e=>{
+  r.onerror=e=>{if(e.error&&!['no-speech','aborted','network','not-allowed','service-not-allowed','audio-capture'].includes(e.error))msg('Errore microfono: '+e.error);
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;msg('Microfono negato. Consenti il microfono per questo sito nelle impostazioni del browser (su iPhone: Impostazioni › Safari › Microfono; serve anche Siri/Dettatura attiva).')}
     else if(e.error==='audio-capture'){want=false;msg('Nessun microfono disponibile.')}
     else if(e.error==='network'){msg('Il riconoscimento vocale richiede connessione internet.')}
@@ -242,14 +242,35 @@ function makeRec(){
     if(want){setTimeout(()=>{if(want)try{r.start()}catch(e){}},150)}else{micUI('idle');keepAwake(auto)}};
   return r;
 }
+function env(){
+  const ua=navigator.userAgent;
+  const ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+  const otherIOS=ios&&/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  const inapp=/FBAN|FBAV|Instagram|WhatsApp|Telegram|Line\/|; wv\)|Claude/i.test(ua);
+  if(!window.isSecureContext)return 'Pagina non sicura: aprila dall\'indirizzo https.';
+  if(inapp)return 'Sei nel browser interno di un\'app (WhatsApp, Claude, Facebook…): tocca ⋮ o Condividi e scegli «Apri in Chrome» o «Apri in Safari».';
+  if(ios&&standalone)return 'Su iPhone l\'icona della schermata Home non ha il microfono: apri il link in Safari.';
+  if(otherIOS)return 'Su iPhone/iPad il microfono funziona solo in Safari: apri il link in Safari.';
+  if(!SR)return 'Questo browser non ha il riconoscimento vocale: usa Chrome su Android o Safari su iPhone.';
+  return '';
+}
+function showDiag(){const e=env();$('diag').textContent=e?'⚠ '+e:'Microfono: pronto';
+  try{navigator.permissions&&navigator.permissions.query({name:'microphone'}).then(r=>{if(r.state==='denied')$('diag').textContent='⚠ Microfono bloccato per questo sito: riattivalo dal lucchetto/«aA» accanto all\'indirizzo.'}).catch(()=>{})}catch(e){}}
+showDiag();
+let startTimer=0;
 function toggleMic(){
+  const why=env();
+  if(why&&!want){msg(why);return}
   if(!SR){msg('Questo browser non ha il riconoscimento vocale. Usa Chrome su Android o Safari su iPhone/iPad. Intanto funziona ▶ Auto.');return}
   if(location.protocol==='file:'){msg('Aperto come file il microfono può non funzionare: serve la pagina pubblicata su un indirizzo https.')}
   if(want){dict.stop();return}
   if(auto)setAuto(false);
   startClock();want=true;micUI('starting');keepAwake(true);
   rec=rec||makeRec();
-  try{rec.start()}catch(e){}
+  try{rec.start()}catch(e){msg('Avvio non riuscito: '+(e&&e.message||e))}
+  clearTimeout(startTimer);
+  startTimer=setTimeout(()=>{if(want&&!listening){msg('Il riconoscimento vocale non risponde. Controlla che il microfono sia consentito per questo sito'+(/iPhone|iPad/.test(navigator.userAgent)?' e che Siri e Dettatura siano attive (Impostazioni › Generali › Tastiera › Abilita Dettatura).':' (lucchetto accanto all\'indirizzo › Autorizzazioni).'))}},4000);
 }
 $('mic').addEventListener('click',toggleMic);
 
