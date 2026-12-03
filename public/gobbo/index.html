@@ -89,7 +89,8 @@ button,select,input{font:inherit}
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v7</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v8</small></h1>
+  <button class="btn on" id="install" hidden>⬇ Installa app</button>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
     <button id="tRead" aria-pressed="false">Leggi</button>
@@ -343,6 +344,12 @@ function toggleMic(){
 }
 let forceSimple=false;
 $('mic').addEventListener('click',toggleMic);
+/* installazione come app */
+let installEvt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;$('install').hidden=false});
+addEventListener('appinstalled',()=>{$('install').hidden=true;msg('App installata: trovi «Gobbo» nella schermata Home.')});
+$('install').addEventListener('click',async()=>{if(!installEvt){msg('Da Chrome: menu ⋮ › «Installa app» o «Aggiungi a schermata Home».');return}installEvt.prompt();await installEvt.userChoice.catch(()=>{});installEvt=null;$('install').hidden=true});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(e=>L('SW '+e.message));
 window.addEventListener('error',e=>L('JS '+e.message));
 $('mode').addEventListener('click',()=>{forceSimple=!forceSimple;$('mode').textContent=forceSimple?'Semplice':'Parole';$('mode').classList.toggle('on',forceSimple);if(want){stopMic();msg('Modalità cambiata: premi di nuovo «Segui la voce».')}});
 
