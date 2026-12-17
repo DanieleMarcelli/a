@@ -76,7 +76,8 @@ button,select,input{font:inherit}
 #result .btn.on{background:var(--acc);border-color:var(--acc)}
 #recType{background:#151c2e;border-color:#262f47;color:#eef0f4;padding:0 8px}
 #bar #rec.on{background:#e0115f;border-color:#e0115f}
-#read.vid #cam{display:block;top:0;left:0;width:100%;max-width:none;height:100%;aspect-ratio:auto;border:0;border-radius:0;z-index:0}
+#read.vid #cam{display:block;top:0;left:0;width:100%;max-width:none;height:100%;aspect-ratio:auto;border:0;border-radius:0;z-index:0;object-fit:contain;background:#000}
+#frame{background:#151c2e;border-color:#262f47;color:#eef0f4;padding:0 8px}
 #read.vid #stage{z-index:1;background:linear-gradient(#000d 0%,#000c 42%,#0000 62%)}
 #read.vid #text{font-size:calc(var(--fs,54px)*.8)}
 #read.vid #text span.done{color:#ffffff55}
@@ -89,7 +90,7 @@ button,select,input{font:inherit}
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v8</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v9</small></h1>
   <button class="btn on" id="install" hidden>⬇ Installa app</button>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
@@ -129,7 +130,9 @@ button,select,input{font:inherit}
   <div id="bar">
     <button class="btn mic" id="mic" title="Segui la voce (M)"><span class="dot"></span>Segui la voce</button>
     <select class="btn" id="recType" aria-label="Tipo di registrazione"><option value="video">Video</option><option value="audio">Solo audio</option></select>
+    <select class="btn" id="frame" aria-label="Inquadratura"><option value="wide">Larga</option><option value="std">Standard</option></select>
     <button class="btn" id="rec" title="Registra (R)">⏺ Registra</button>
+    <label id="zoomWrap" hidden>Zoom <input type="range" id="zoom" min="1" max="2" step="0.1" value="1"></label>
     <button class="btn" id="mode" title="Scegli come seguire la voce">Parole</button>
     <button class="btn" id="play" title="Scorrimento automatico (Spazio)">▶ Auto</button>
     <label class="hide-sm">Velocità <input type="range" id="speed" min="10" max="160" value="45"></label>
@@ -354,6 +357,16 @@ window.addEventListener('error',e=>L('JS '+e.message));
 $('mode').addEventListener('click',()=>{forceSimple=!forceSimple;$('mode').textContent=forceSimple?'Semplice':'Parole';$('mode').classList.toggle('on',forceSimple);if(want){stopMic();msg('Modalità cambiata: premi di nuovo «Segui la voce».')}});
 
 /* registrazione */
+let camTrack=null;
+async function setupZoom(t){
+  camTrack=t;const z=$('zoomWrap');z.hidden=true;if(!t)return;
+  const st=t.getSettings?t.getSettings():{};L('camera '+st.width+'x'+st.height+(st.zoom?' zoom '+st.zoom:''));
+  let c={};try{c=t.getCapabilities?t.getCapabilities():{}}catch(e){}
+  if(c.zoom&&c.zoom.max>c.zoom.min){
+    const r=$('zoom');r.min=c.zoom.min;r.max=c.zoom.max;r.step=c.zoom.step||0.1;r.value=c.zoom.min;z.hidden=false;
+    try{await t.applyConstraints({advanced:[{zoom:c.zoom.min}]})}catch(e){}
+  }
+}
 let recStream=null,recorder=null,chunks=[],recUrl=null,recT0=0;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function pickMime(video){const c=video?['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:['audio/mp4','audio/webm;codecs=opus','audio/webm'];return c.find(t=>MediaRecorder.isTypeSupported(t))||''}
@@ -364,13 +377,15 @@ async function startRec(){
   if(want)stopMic();if(auto)setAuto(false);
   $('rec').disabled=true;
   const aud={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
-  const vc=f=>({facingMode:f,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}});
+  const wide=$('frame').value==='wide';
+  const vc=f=>Object.assign({facingMode:f,frameRate:{ideal:30},resizeMode:'none'},wide?{aspectRatio:{ideal:4/3},height:{ideal:1080}}:{aspectRatio:{ideal:16/9},height:{ideal:1080}});
   try{
     try{recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:video?vc({exact:'user'}):false})}
     catch(e){if(video&&e&&(e.name==='OverconstrainedError'||e.name==='NotFoundError'))recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:vc('user')});else throw e}
   }
   catch(e){$('rec').disabled=false;L('ERRORE rec '+(e&&e.name));
     if(e&&e.name==='NotAllowedError')msg('Fotocamera o microfono negati: lucchetto accanto all\'indirizzo › Autorizzazioni › Consenti.');else micError(e);return}
+  if(video){setupZoom(recStream.getVideoTracks()[0]);}
   if(video){const v=$('cam');v.srcObject=recStream;v.play().catch(()=>{});read.classList.add('vid');
     document.documentElement.style.setProperty('--top','9vh');requestAnimationFrame(()=>{focusWord(pos);stage.scrollTop=target})}
   const c=$('count');c.style.display='grid';for(const n of [3,2,1]){c.textContent=n;await sleep(800)}c.style.display='none';
@@ -397,7 +412,8 @@ function showResult(){
   const ext=type.includes('mp4')?(type.startsWith('audio')?'m4a':'mp4'):'webm';
   const name='intervento-'+new Date().toISOString().slice(0,16).replace(/[T:]/g,'-')+'.'+ext;
   const sec=Math.round((Date.now()-recT0)/1000);
-  $('recPlay').src=recUrl;
+  $('recPlay').src=recUrl;camTrack=null;$('zoomWrap').hidden=true;
+  const vt=$('recPlay');
   $('recInfo').textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+' · '+(blob.size/1048576).toFixed(1)+' MB · '+ext.toUpperCase()+(ext==='webm'?' (per WhatsApp/Instagram potrebbe servire la conversione in MP4)':'');
   const a=$('recDl');a.href=recUrl;a.download=name;
   let file=null;try{file=new File([blob],name,{type})}catch(e){}
@@ -406,6 +422,7 @@ function showResult(){
   $('recShare').onclick=()=>navigator.share({files:[file],title:name}).catch(()=>{});
   $('result').hidden=false;L('registrato '+name+' '+blob.size+' byte');
 }
+$('zoom').addEventListener('input',()=>{if(camTrack)camTrack.applyConstraints({advanced:[{zoom:+$('zoom').value}]}).catch(()=>{})});
 $('rec').addEventListener('click',()=>{recorder&&recorder.state==='recording'?stopRec():startRec()});
 $('recClose').addEventListener('click',()=>{$('result').hidden=true;$('recPlay').pause()});
 
