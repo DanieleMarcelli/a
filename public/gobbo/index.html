@@ -64,7 +64,8 @@ button,select,input{font:inherit}
 #bar .sp{margin-left:auto;color:#b8bfd0;font-size:14px;display:flex;gap:14px;align-items:center}
 #clock{font-variant-numeric:tabular-nums;font-size:18px;color:#fff}
 #heard{position:absolute;left:12px;right:12px;bottom:10px;text-align:center;color:#8d95a8;font-size:15px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#msg{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#1b2236;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;max-width:90%;display:none;z-index:2}
+#bar [hidden]{display:none!important}
+#msg{flex-basis:100%;order:-1;display:none;color:#ffd36b;font-size:14px;line-height:1.35;padding:2px 2px 4px}
 #read.clean #bar,#read.clean #heard{display:none}
 #cam{position:absolute;top:10px;left:10px;width:26%;max-width:200px;aspect-ratio:9/16;object-fit:cover;border-radius:12px;transform:scaleX(-1);z-index:2;display:none;border:2px solid #e0115f;background:#000}
 #count{position:absolute;inset:0;display:none;place-items:center;font-size:min(40vw,240px);font-weight:700;color:#fff;background:#0009;z-index:4}
@@ -90,7 +91,7 @@ button,select,input{font:inherit}
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v10</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v11</small></h1>
   <button class="btn on" id="install" hidden>⬇ Installa app</button>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
@@ -110,7 +111,6 @@ button,select,input{font:inherit}
 </section>
 
 <section id="read">
-  <div id="msg" role="status"></div>
   <video id="cam" playsinline muted></video>
   <div id="count"></div>
   <div id="result" hidden>
@@ -128,6 +128,7 @@ button,select,input{font:inherit}
   <div id="heard" aria-live="off"></div>
   <pre id="log" style="display:none;position:absolute;top:8px;right:8px;max-width:70%;max-height:45%;overflow:auto;background:#111a;color:#9fe;font:12px/1.4 monospace;padding:8px;border-radius:8px;margin:0;z-index:3;white-space:pre-wrap"></pre>
   <div id="bar">
+    <div id="msg" role="status"></div>
     <button class="btn mic" id="mic" title="Segui la voce (M)"><span class="dot"></span>Segui la voce</button>
     <select class="btn" id="recType" aria-label="Tipo di registrazione"><option value="video">Video</option><option value="audio">Solo audio</option></select>
     <select class="btn" id="frame" aria-label="Inquadratura"><option value="wide">Larga</option><option value="std">Standard</option></select>
@@ -259,8 +260,9 @@ function align(partial){
 
 /* microfono: 1) permesso esplicito 2) riconoscimento parole 3) ripiego: scorre quando si parla */
 let listening=false,want=false,rec=null,lock=null,mode=null,ac=null,stream=null,voiceGate=false,startTimer=0;
-const L=t=>{const l=$('log');l.style.display='block';clearTimeout(L.t);L.t=setTimeout(()=>l.style.display='none',15000);l.textContent=(new Date().toTimeString().slice(0,8)+' '+t+'\n'+l.textContent).slice(0,2000)};
-const msg=t=>{L('MSG '+t);const m=$('msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.style.display='none',8000)};
+const DEBUG=location.hash==='#debug';
+const L=t=>{const l=$('log');if(DEBUG)l.style.display='block';l.textContent=(new Date().toTimeString().slice(0,8)+' '+t+'\n'+l.textContent).slice(0,2000)};
+const msg=t=>{L('MSG '+t);const m=$('msg');m.textContent=t;m.style.display=t?'block':'none';clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.style.display='none',4500)};
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const status=t=>{$('heard').textContent=t};
 function micUI(s,label){$('mic').classList.toggle('on',s!=='idle');$('mic').lastChild.textContent=label||(s==='starting'?'Avvio…':s==='listening'?'In ascolto':'Segui la voce')}
