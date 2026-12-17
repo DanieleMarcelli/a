@@ -90,7 +90,7 @@ button,select,input{font:inherit}
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v9</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v10</small></h1>
   <button class="btn on" id="install" hidden>⬇ Installa app</button>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
@@ -361,6 +361,7 @@ let camTrack=null;
 async function setupZoom(t){
   camTrack=t;const z=$('zoomWrap');z.hidden=true;if(!t)return;
   const st=t.getSettings?t.getSettings():{};L('camera '+st.width+'x'+st.height+(st.zoom?' zoom '+st.zoom:''));
+  msg('Fotocamera: '+st.width+'×'+st.height+(st.width&&st.height?(Math.abs(Math.max(st.width,st.height)/Math.min(st.width,st.height)-4/3)<.05?' (4:3, inquadratura piena)':' (16:9)'):''));
   let c={};try{c=t.getCapabilities?t.getCapabilities():{}}catch(e){}
   if(c.zoom&&c.zoom.max>c.zoom.min){
     const r=$('zoom');r.min=c.zoom.min;r.max=c.zoom.max;r.step=c.zoom.step||0.1;r.value=c.zoom.min;z.hidden=false;
@@ -376,12 +377,23 @@ async function startRec(){
   const video=$('recType').value==='video';
   if(want)stopMic();if(auto)setAuto(false);
   $('rec').disabled=true;
+  recStream=null;
   const aud={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
   const wide=$('frame').value==='wide';
-  const vc=f=>Object.assign({facingMode:f,frameRate:{ideal:30},resizeMode:'none'},wide?{aspectRatio:{ideal:4/3},height:{ideal:1080}}:{aspectRatio:{ideal:16/9},height:{ideal:1080}});
+  /* 4:3 = sensore intero (inquadratura più larga); 16:9 = ritaglio */
+  const sizes=wide?[[1440,1080],[1600,1200],[1280,960],[1024,768],[960,720],[800,600],[640,480]]:[[1920,1080],[1280,720]];
+  const tryGet=async(face,w,h)=>navigator.mediaDevices.getUserMedia({audio:aud,video:{facingMode:face,width:{exact:w},height:{exact:h},frameRate:{ideal:30}}});
   try{
-    try{recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:video?vc({exact:'user'}):false})}
-    catch(e){if(video&&e&&(e.name==='OverconstrainedError'||e.name==='NotFoundError'))recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:vc('user')});else throw e}
+    if(!video)recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:false});
+    else{
+      for(const face of [{exact:'user'},'user']){
+        for(const [w,h] of sizes){
+          try{recStream=await tryGet(face,w,h);L('formato richiesto '+w+'x'+h+' ok');break}catch(e){L('formato '+w+'x'+h+' no ('+e.name+')');if(e.name==='NotAllowedError')throw e}
+        }
+        if(recStream)break;
+      }
+      if(!recStream)recStream=await navigator.mediaDevices.getUserMedia({audio:aud,video:{facingMode:'user'}});
+    }
   }
   catch(e){$('rec').disabled=false;L('ERRORE rec '+(e&&e.name));
     if(e&&e.name==='NotAllowedError')msg('Fotocamera o microfono negati: lucchetto accanto all\'indirizzo › Autorizzazioni › Consenti.');else micError(e);return}
