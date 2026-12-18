@@ -91,7 +91,7 @@ button,select,input{font:inherit}
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v11</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v12</small></h1>
   <button class="btn on" id="install" hidden>⬇ Installa app</button>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
@@ -133,6 +133,7 @@ button,select,input{font:inherit}
     <select class="btn" id="recType" aria-label="Tipo di registrazione"><option value="video">Video</option><option value="audio">Solo audio</option></select>
     <select class="btn" id="frame" aria-label="Inquadratura"><option value="wide">Larga</option><option value="std">Standard</option></select>
     <button class="btn" id="rec" title="Registra (R)">⏺ Registra</button>
+    <label title="Sensibilità alla voce (modalità semplice)">Sensibilità <input type="range" id="sens" min="1" max="10" step="1" value="5"></label>
     <label id="zoomWrap" hidden>Zoom <input type="range" id="zoom" min="1" max="2" step="0.1" value="1"></label>
     <button class="btn" id="mode" title="Scegli come seguire la voce">Parole</button>
     <button class="btn" id="play" title="Scorrimento automatico (Spazio)">▶ Auto</button>
@@ -312,18 +313,27 @@ async function simple(note){
   }catch(e){micError(e);return}
   if(!want){stopTracks();return}
   ac=ac||new (window.AudioContext||window.webkitAudioContext)();try{await ac.resume()}catch(e){}
-  const an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(stream).connect(an);
-  const buf=new Float32Array(an.fftSize);let floor=0.01,t0=performance.now(),lastVoice=0;
+  const an=ac.createAnalyser();an.fftSize=2048;an.smoothingTimeConstant=0.3;ac.createMediaStreamSource(stream).connect(an);
+  const bins=new Float32Array(an.frequencyBinCount),hz=ac.sampleRate/an.fftSize;
+  const lo=Math.floor(250/hz),hi=Math.ceil(3400/hz);           /* solo la banda della voce */
+  let floor=null,t0=performance.now(),above=0,lastVoice=-1e9,lastT=t0;
   listening=true;target=stage.scrollTop;micUI('listening','Voce (semplice)');L('modalità semplice attiva, audio '+ac.state);
   (function loop(){
-    if(mode!=='vad'||!want)return;
-    an.getFloatTimeDomainData(buf);let sum=0;for(let i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
-    const rms=Math.sqrt(sum/buf.length),now=performance.now();
-    if(now-t0<1200)floor=Math.max(floor*0.9,rms);else if(rms<floor*1.5)floor=floor*0.995+rms*0.005;
-    const thr=Math.max(0.012,floor*2.8);
-    if(rms>thr)lastVoice=now;
-    voiceGate=now-lastVoice<700;if(now-(loop.t||0)>2000){loop.t=now;L('livello '+rms.toFixed(3)+' soglia '+thr.toFixed(3))}
-    status(voiceGate?'● parla':'○ pausa');
+    if(mode!=='vad'||!want){voiceGate=false;return}
+    const now=performance.now(),dt=now-lastT;lastT=now;
+    an.getFloatFrequencyData(bins);
+    let e=0;for(let i=lo;i<=hi;i++)e+=Math.pow(10,bins[i]/10);
+    const db=10*Math.log10(e/(hi-lo+1)+1e-12);
+    if(floor===null)floor=db;
+    if(now-t0<1500)floor=Math.min(floor,db)*0.5+floor*0.5;        /* 1,5 s per misurare il silenzio */
+    else if(db<floor+6)floor=floor*0.98+db*0.02;                    /* il fondo si adatta solo quando è silenzio */
+    const sens=+$('sens').value;                                    /* 1 poco sensibile … 10 molto */
+    const thr=floor+(24-sens*1.6);
+    if(now-t0>1500&&db>thr){above+=dt;if(above>180)lastVoice=now}   /* almeno 180 ms di voce continua */
+    else above=Math.max(0,above-dt*2);
+    voiceGate=now-lastVoice<350;                                    /* si ferma 0,35 s dopo che taci */
+    const lvl=Math.max(0,Math.min(10,Math.round((db-floor)/3)));
+    status((now-t0<1500?'misuro il silenzio… ':voiceGate?'● parla ':'○ pausa ')+'▮'.repeat(lvl)+'▯'.repeat(10-lvl));
     requestAnimationFrame(loop);
   })();
 }
@@ -453,6 +463,7 @@ const vars={fs:['--fs','px'],w:['--w','px'],top:['--top','vh']};
 for(const k in vars){const el=$(k);el.value=store.get(k,el.value);
   const apply=()=>{document.documentElement.style.setProperty(vars[k][0],el.value+vars[k][1]);store.set(k,el.value);if(!auto)requestAnimationFrame(()=>focusWord(pos))};
   el.addEventListener('input',apply);apply()}
+$('sens').value=store.get('sens',5);$('sens').addEventListener('input',()=>store.set('sens',$('sens').value));
 $('speed').value=store.get('speed',45);$('speed').addEventListener('input',()=>store.set('speed',$('speed').value));
 let mir=store.get('mirror',false);
 const setMir=()=>{text.classList.toggle('mirror',mir);$('mirror').classList.toggle('on',mir)};setMir();
