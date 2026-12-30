@@ -77,21 +77,16 @@ button,select,input{font:inherit}
 #result .btn.on{background:var(--acc);border-color:var(--acc)}
 #recType{background:#151c2e;border-color:#262f47;color:#eef0f4;padding:0 8px}
 #bar #rec.on{background:#e0115f;border-color:#e0115f}
-#read.vid #cam{display:block;top:0;left:0;width:100%;max-width:none;height:100%;aspect-ratio:auto;border:0;border-radius:0;z-index:0;object-fit:contain;background:#000}
+#read.vid #cam{display:block;top:auto;left:auto;right:10px;bottom:var(--camB,90px);width:26%;max-width:160px;height:auto;aspect-ratio:3/4;object-fit:cover;border:2px solid #e0115f;border-radius:12px;z-index:3;box-shadow:0 6px 20px #0008}
 #frame{background:#151c2e;border-color:#262f47;color:#eef0f4;padding:0 8px}
-#read.vid #stage{z-index:1;background:linear-gradient(#000d 0%,#000c 42%,#0000 62%)}
-#read.vid #text{font-size:calc(var(--fs,54px)*.8)}
-#read.vid #text span.done{color:#ffffff55}
-#read.vid #bar{position:relative;z-index:2}
-#read.vid #heard{z-index:2}
-#read.vid .guide{z-index:2}
+#read.vid #bar{position:relative;z-index:4}
 .hide-sm{}
 @media(max-width:700px){#bar{gap:6px}#bar .btn{padding:0 10px}#bar label{font-size:13px}#bar input[type=range]{width:70px}#bar .hide-sm{display:none}.hide-sm{display:none}#text{padding-inline:14px}}
 </style>
 </head>
 <body>
 <header>
-  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v12</small></h1>
+  <h1>Teleprompter vocale <small style="font-weight:400;color:var(--muted);font-size:13px">v13</small></h1>
   <button class="btn on" id="install" hidden>⬇ Installa app</button>
   <div class="tabs" role="group" aria-label="Vista">
     <button id="tEdit" aria-pressed="true">Testo</button>
@@ -410,7 +405,7 @@ async function startRec(){
   catch(e){$('rec').disabled=false;L('ERRORE rec '+(e&&e.name));
     if(e&&e.name==='NotAllowedError')msg('Fotocamera o microfono negati: lucchetto accanto all\'indirizzo › Autorizzazioni › Consenti.');else micError(e);return}
   if(video){setupZoom(recStream.getVideoTracks()[0]);}
-  if(video){const v=$('cam');v.srcObject=recStream;v.play().catch(()=>{});read.classList.add('vid');
+  if(video){const v=$('cam');v.srcObject=recStream;v.play().catch(()=>{});read.style.setProperty('--camB',($('bar').offsetHeight+10)+'px');read.classList.add('vid');
     document.documentElement.style.setProperty('--top','9vh');requestAnimationFrame(()=>{focusWord(pos);stage.scrollTop=target})}
   const c=$('count');c.style.display='grid';for(const n of [3,2,1]){c.textContent=n;await sleep(800)}c.style.display='none';
   const mime=pickMime(video);
@@ -447,6 +442,7 @@ function showResult(){
   $('result').hidden=false;L('registrato '+name+' '+blob.size+' byte');
 }
 $('zoom').addEventListener('input',()=>{if(camTrack)camTrack.applyConstraints({advanced:[{zoom:+$('zoom').value}]}).catch(()=>{})});
+const barRO=new ResizeObserver(()=>read.style.setProperty('--camB',($('bar').offsetHeight+10)+'px'));barRO.observe($('bar'));
 $('rec').addEventListener('click',()=>{recorder&&recorder.state==='recording'?stopRec():startRec()});
 $('recClose').addEventListener('click',()=>{$('result').hidden=true;$('recPlay').pause()});
 
